@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function adminDoc() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function activeAdmin() { return signedIn() && adminDoc().data.active == true; }
+    function superAdmin() { return activeAdmin() && adminDoc().data.role == "superadmin"; }
+    function hasPermission(p) { return activeAdmin() && (superAdmin() || p in adminDoc().data.permissions); }
+
+    match /admins/{uid} {
+      allow read: if activeAdmin() && (superAdmin() || request.auth.uid == uid || "admins.read" in adminDoc().data.permissions);
+      // ایجاد/تغییر نقش فقط از طریق Cloud Functions با Admin SDK
+      allow write: if false;
+    }
+    match /requests/{id} {
+      allow read: if hasPermission("requests.read");
+      allow create: if false;
+      allow update: if hasPermission("requests.update");
+      allow delete: if superAdmin();
+    }
+    match /content/{id} {
+      allow read: if activeAdmin();
+      allow write: if hasPermission("content.write");
+    }
+    match /reports/{id} {
+      allow read: if hasPermission("reports.read");
+      allow write: if false;
+    }
+  }
+}
